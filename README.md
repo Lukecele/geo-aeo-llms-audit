@@ -159,6 +159,11 @@ Every initial URL and every redirect hop is DNS-resolved and verified against no
 
 ---
 
-## 🔗 Author & License
+## 🔗 Related Actors & Author
 
-Created by **Luca Celebrano** (`luca.celebrano1@gmail.com`) · MIT License.
+- **Live Examples on Apify:** [Audit AI Docs & Validate /llms.txt](https://apify.com/accessguard-eaa/geo-aeo-llms-audit/examples/audit-ai-docs-llms-txt) · [Audit SaaS & Web Apps + Generate /llms.txt Draft](https://apify.com/accessguard-eaa/geo-aeo-llms-audit/examples/audit-saas-geo-readiness)
+- **Related Apify Actors by the Same Author:**
+  - **[AccessGuard — EAA & WCAG 2.1 Website & PDF Accessibility](https://apify.com/accessguard-eaa/accessguard-eaa)** — Pair with GEO & AEO Audit for a complete agency website audit covering EU accessibility (EAA/WCAG 2.1 AA) + PDF checks in EN/IT.
+  - **[CiteGuard — Scientific Citation, DOI & Retraction Verifier](https://apify.com/accessguard-eaa/citeguard-apify)** — Catch LLM-hallucinated DOIs, Chimera mismatches, and retracted papers across 5 scholarly registries.
+  - **[Paper Pulse — PubMed, bioRxiv & medRxiv Literature Scraper](https://apify.com/accessguard-eaa/paper-pulse-apify)** — Real-time biomedical literature & preprint search with automated clinical metrics extraction.
+- **Author:** [Luca Celebrano](https://lucacelebrano.me/) (`luca.celebrano1@gmail.com`) · MIT License.
