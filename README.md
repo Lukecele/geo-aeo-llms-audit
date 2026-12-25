@@ -1,6 +1,11 @@
 # 🤖 GEO & AEO Audit — AI Search Readiness & `llms.txt` Checker
 
+[![Run on Apify](https://img.shields.io/badge/Apify_Store-Run_Live_Audit-00a67e?logo=apify&logoColor=white)](https://apify.com/accessguard-eaa/geo-aeo-llms-audit)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 **Audit any website for Generative Engine Optimization (GEO) & Answer Engine Optimization (AEO) — see how ChatGPT, Perplexity, Claude, and Google AI Overviews read, crawl, and cite your pages.**
+
+> ☁️ **Run in the cloud with zero setup:** **[GEO & AEO Audit on Apify Store](https://apify.com/accessguard-eaa/geo-aeo-llms-audit)** (`from $3.00 / 1,000 results`) — live examples: **[Audit AI Docs & Validate /llms.txt](https://apify.com/accessguard-eaa/geo-aeo-llms-audit/examples/audit-ai-docs-llms-txt)** · **[Audit SaaS + Generate /llms.txt Draft](https://apify.com/accessguard-eaa/geo-aeo-llms-audit/examples/audit-saas-geo-readiness)**
 
 Zero headless browsers, zero API keys, ultra-fast deterministic HTTP checks (256 MB RAM), and **fair Pay-per-Event billing** (unreachable URLs are logged to Key-Value Store `ERRORS` and **never charged**).
 
