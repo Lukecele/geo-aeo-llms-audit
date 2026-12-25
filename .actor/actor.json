@@ -1,0 +1,17 @@
+{
+  "actorSpecification": 1,
+  "name": "geo-aeo-llms-audit",
+  "title": "GEO & AEO Audit — AI Search Readiness & llms.txt Checker",
+  "description": "Audit websites for GEO/AEO AI Search Readiness (ChatGPT, Perplexity, Claude, Google AI). Checks 12 AI crawlers in robots.txt, validates /llms.txt (auto-generates draft), JSON-LD Schema.org, SSR extractability, and outputs a 0-100 score + fixes.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "minMemoryMbytes": 128,
+  "maxMemoryMbytes": 512,
+  "dockerfile": "../Dockerfile",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  },
+  "categories": ["SEO_TOOLS", "AI", "DEVELOPER_TOOLS"]
+}

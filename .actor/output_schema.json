@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "GEO & AEO AI Search Readiness Output",
+  "description": "Structured GEO/AEO audit report per URL with 0-100 score, 12 AI crawler rules, /llms.txt validation & draft, JSON-LD Schema.org inventory, and prioritized fixes.",
+  "properties": {
+    "audits": {
+      "type": "string",
+      "title": "GEO/AEO Audit Dataset",
+      "description": "Dataset containing one GEO/AEO audit report per successfully audited URL.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "description": "Final audited URL after redirects." },
+      "domain": { "type": "string", "description": "Hostname of the audited website." },
+      "geo_score": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Overall 0-100 GEO/AEO AI Search Readiness score." },
+      "grade": { "type": "string", "enum": ["A", "B", "C", "D", "F"], "description": "Letter grade derived from geo_score." },
+      "subscores": { "type": "object", "description": "Breakdown across ai_crawlers, llms_txt, structured_data, and content_extractability." },
+      "ai_crawlers": { "type": "object", "description": "robots.txt allow/block status for 12 major AI bots (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended, etc.)." },
+      "llms_txt": { "type": "object", "description": "Validation details for /llms.txt and /llms-full.txt." },
+      "structured_data": { "type": "object", "description": "Detected JSON-LD Schema.org types, OpenGraph, canonical, meta robots, and X-Robots-Tag directives." },
+      "content": { "type": "object", "description": "SSR word count, heading structure, tables/lists, and JS-only shell detection." },
+      "sitemap": { "type": "object", "description": "XML sitemap status and URL count." },
+      "issues": { "type": "array", "items": { "type": "object" }, "description": "Prioritized GEO/AEO issues with severity and actionable fixes." },
+      "generated_llms_txt": { "type": ["string", "null"], "description": "Auto-generated Markdown draft for /llms.txt." }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "GEO & AEO Readiness Overview",
+      "description": "AI Search Readiness score, grade, AI crawler access, llms.txt status, Schema.org types, and top issues.",
+      "transformation": {
+        "fields": ["url", "geo_score", "grade", "subscores", "llms_txt", "issues"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "url": { "label": "URL", "format": "text" },
+          "geo_score": { "label": "GEO Score (0-100)", "format": "number" },
+          "grade": { "label": "Grade", "format": "text" },
+          "subscores": { "label": "Subscores", "format": "object" },
+          "llms_txt": { "label": "llms.txt Status", "format": "object" },
+          "issues": { "label": "Prioritized Issues", "format": "array" }
+        }
+      }
+    }
+  }
+}

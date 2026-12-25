@@ -1,0 +1,35 @@
+{
+  "title": "GEO & AEO AI Search Readiness Auditor Input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "urls": {
+      "title": "Website URLs to audit (up to 100)",
+      "type": "array",
+      "description": "List of public HTTP/HTTPS URLs to audit for GEO/AEO AI Search Readiness (e.g. https://example.com).",
+      "editor": "stringList",
+      "prefill": ["https://example.com"]
+    },
+    "generateLlmsTxt": {
+      "title": "Auto-generate ready-to-paste llms.txt draft",
+      "type": "boolean",
+      "default": true,
+      "description": "Generate a standards-compliant /llms.txt Markdown draft from the page metadata, headings, and navigation/sitemap links."
+    },
+    "checkSitemap": {
+      "title": "Verify XML sitemap availability",
+      "type": "boolean",
+      "default": true,
+      "description": "Check sitemap URLs declared in robots.txt (or fallback /sitemap.xml) and count indexed URLs."
+    },
+    "timeoutSeconds": {
+      "title": "HTTP request timeout (seconds)",
+      "type": "integer",
+      "default": 15,
+      "minimum": 5,
+      "maximum": 30,
+      "description": "Per-request timeout for fetching page HTML, robots.txt, llms.txt, and sitemap.xml."
+    }
+  },
+  "required": ["urls"]
+}
