@@ -8,7 +8,8 @@
       "type": "array",
       "description": "List of public HTTP/HTTPS URLs to audit for GEO/AEO AI Search Readiness (e.g. https://example.com).",
       "editor": "stringList",
-      "prefill": ["https://example.com"]
+      "prefill": ["https://example.com"],
+      "default": ["https://example.com"]
     },
     "generateLlmsTxt": {
       "title": "Auto-generate ready-to-paste llms.txt draft",
