@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from geo_aeo_audit.core import analyze_page_data, audit_urls, validate_llms_txt, validate_public_url
+from geo_aeo_audit.core import (
+    analyze_page_data,
+    audit_urls,
+    parse_sitemap_xml,
+    validate_llms_txt,
+    validate_public_url,
+)
 from geo_aeo_audit.robots import evaluate_ai_crawlers
 
 
@@ -160,3 +166,97 @@ def test_ssrf_blocks_non_global_ips_and_fair_billing_skips_errors() -> None:
     assert rows == []
     assert len(errors) == 1
     assert "127.0.0.1" in errors[0]["url"]
+
+
+def test_llms_txt_sitemap_drift_and_staleness_normalizes_md_and_flags_orphans() -> None:
+    sitemap_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url><loc>https://acme.test/</loc><lastmod>2026-12-01</lastmod></url>
+      <url><loc>https://www.acme.test/docs/intro/</loc><lastmod>2026-12-20T10:00:00Z</lastmod></url>
+      <url><loc>https://acme.test/pricing</loc><lastmod>2026-12-10</lastmod></url>
+    </urlset>
+    """
+    sm_info = parse_sitemap_xml(sitemap_xml, "https://acme.test/sitemap.xml")
+    assert sm_info["is_index"] is False
+    assert sm_info["url_count"] == 3
+    assert sm_info["latest_lastmod"] == "2026-12-20"
+
+    llms = (
+        200,
+        {
+            "content-type": "text/plain; charset=utf-8",
+            "last-modified": "Tue, 01 Dec 2026 00:00:00 GMT",
+        },
+        (
+            "# Acme Docs\n\n> Docs summary.\n\n## Guides\n"
+            "- [Intro](https://acme.test/docs/intro.md)\n"
+            "- [Legacy Removed Page](https://acme.test/docs/old-endpoint)\n"
+            "- [Full](https://acme.test/llms-full.txt)\n"
+            "- [GitHub](https://github.com/acme/repo)\n"
+        ),
+    )
+    rep = analyze_page_data(
+        final_url="https://acme.test/",
+        http_status=200,
+        headers={},
+        html_text="<html><head><title>Acme</title></head><body><h1>Acme</h1></body></html>",
+        robots_text="User-agent: *\nAllow: /\n",
+        llms_resp=llms,
+        llms_full_resp=None,
+        sitemap_info=sm_info,
+        generate_llms=False,
+    )
+    sync = rep["llms_txt"]["sitemap_sync"]
+    assert sync["route_drift_checked"] is True
+    assert sync["internal_links_checked"] == 2  # intro.md + old-endpoint (ignored llms-full.txt & github.com)
+    assert sync["matched_sitemap_urls"] == 1  # /docs/intro.md matched /docs/intro/
+    assert sync["orphan_llms_url_count"] == 1
+    assert sync["orphan_llms_urls"] == ["https://acme.test/docs/old-endpoint"]
+    assert sync["sitemap_coverage_pct"] == 33.3
+    assert sync["llms_last_modified"] == "2026-12-01"
+    assert sync["sitemap_latest_lastmod"] == "2026-12-20"
+    assert sync["stale_days"] == 19
+    assert sync["potentially_stale"] is True
+
+    codes = {i["code"] for i in rep["issues"]}
+    assert "LLMS_TXT_STALE" in codes
+    assert "LLMS_TXT_UNLISTED_ROUTES" in codes
+
+
+def test_llms_txt_sitemap_index_avoids_false_positive_orphans() -> None:
+    sitemap_index_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <sitemap><loc>https://acme.test/sitemap-0.xml</loc><lastmod>2026-12-22</lastmod></sitemap>
+    </sitemapindex>
+    """
+    sm_info = parse_sitemap_xml(sitemap_index_xml, "https://acme.test/sitemap.xml")
+    assert sm_info["is_index"] is True
+    assert sm_info["urls"] == []
+
+    llms = (
+        200,
+        {
+            "content-type": "text/markdown",
+            "last-modified": "Tue, 22 Dec 2026 08:00:00 GMT",
+        },
+        "# Acme\n\n> Summary.\n\n## Pages\n- [Docs](https://acme.test/docs)\n",
+    )
+    rep = analyze_page_data(
+        final_url="https://acme.test/",
+        http_status=200,
+        headers={},
+        html_text="<html><head><title>Acme</title></head><body><h1>Acme</h1></body></html>",
+        robots_text="User-agent: *\nAllow: /\n",
+        llms_resp=llms,
+        llms_full_resp=None,
+        sitemap_info=sm_info,
+        generate_llms=False,
+    )
+    sync = rep["llms_txt"]["sitemap_sync"]
+    assert sync["route_drift_checked"] is False
+    assert sync["skipped_reason"] == "sitemap_is_index"
+    assert sync["orphan_llms_url_count"] == 0
+    assert sync["potentially_stale"] is False
+    codes = {i["code"] for i in rep["issues"]}
+    assert "LLMS_TXT_UNLISTED_ROUTES" not in codes
+    assert "LLMS_TXT_STALE" not in codes

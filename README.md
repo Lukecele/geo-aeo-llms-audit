@@ -23,9 +23,10 @@ Parses your real `robots.txt` rules (respecting `User-agent` precedence, `Allow`
 
 Distinguishes **AI Search / Citation bots** (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `ChatGPT-User`) from **AI Training bots** (`GPTBot`, `Google-Extended`, `CCBot`) — so blocking training crawlers does **not** unfairly penalize your search-citation readiness, while accidentally blocking `OAI-SearchBot` or `PerplexityBot` is flagged immediately.
 
-### 2. `/llms.txt` & `/llms-full.txt` Validator + Draft Generator
+### 2. `/llms.txt` & `/llms-full.txt` Validator, Sitemap Drift Check & Draft Generator
 - Checks both `/llms.txt` and `/llms-full.txt` (HTTP 200, valid Markdown/plain text — rejects HTML soft-404 pages!).
 - Validates spec elements: `# H1` project title, `> summary` blockquote, `## sections`, and Markdown links `[Title](url)`.
+- **Sitemap Drift & Staleness Check (`sitemap_sync`):** Diffs same-domain `/llms.txt` links against `<urlset>` routes in `sitemap.xml` (normalizing trailing `/` and `.md`/`.html` extensions, while safely skipping `<sitemapindex>` files) and compares `/llms.txt` `Last-Modified` against the newest `<lastmod>` date in the sitemap to flag stale build artifacts (`LLMS_TXT_STALE`, `LLMS_TXT_UNLISTED_ROUTES`).
 - **Auto-generates a ready-to-paste `llms.txt` draft** from your site's title, description, headings, and internal/sitemap links when `generateLlmsTxt` is enabled.
 
 ### 3. Structured Data & AI Directives (Schema.org / JSON-LD)

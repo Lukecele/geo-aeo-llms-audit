@@ -10,10 +10,10 @@
       "grade": { "type": "string", "enum": ["A", "B", "C", "D", "F"], "description": "Letter grade derived from geo_score." },
       "subscores": { "type": "object", "description": "Breakdown across ai_crawlers, llms_txt, structured_data, and content_extractability." },
       "ai_crawlers": { "type": "object", "description": "robots.txt allow/block status for 12 major AI bots (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended, etc.)." },
-      "llms_txt": { "type": "object", "description": "Validation details for /llms.txt and /llms-full.txt." },
+      "llms_txt": { "type": "object", "description": "Validation details for /llms.txt and /llms-full.txt, including sitemap_sync route drift and Last-Modified staleness checks." },
       "structured_data": { "type": "object", "description": "Detected JSON-LD Schema.org types, OpenGraph, canonical, meta robots, and X-Robots-Tag directives." },
       "content": { "type": "object", "description": "SSR word count, heading structure, tables/lists, and JS-only shell detection." },
-      "sitemap": { "type": "object", "description": "XML sitemap status and URL count." },
+      "sitemap": { "type": "object", "description": "XML sitemap status, index flag, URL count, and latest <lastmod> date." },
       "issues": { "type": "array", "items": { "type": "object" }, "description": "Prioritized GEO/AEO issues with severity and actionable fixes." },
       "generated_llms_txt": { "type": ["string", "null"], "description": "Auto-generated Markdown draft for /llms.txt." }
     }

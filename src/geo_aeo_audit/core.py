@@ -7,6 +7,8 @@ import json
 import re
 import socket
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -48,6 +50,164 @@ _JS_REQUIRED_RE = re.compile(
 )
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+|/[^)\s]*)\)")
 _SITEMAP_LOC_RE = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>", re.IGNORECASE)
+_SITEMAP_LASTMOD_RE = re.compile(r"<lastmod>\s*([^<\s]+)\s*</lastmod>", re.IGNORECASE)
+_STALE_THRESHOLD_DAYS = 7
+
+
+def _parse_date_utc(raw: str | None) -> datetime | None:
+    """Parse HTTP Last-Modified or ISO-8601 sitemap lastmod into a UTC datetime."""
+    if not raw or not isinstance(raw, str):
+        return None
+    val = raw.strip()
+    if not val:
+        return None
+    # ISO-8601 (YYYY-MM-DD or full timestamp)
+    iso = val[:-1] + "+00:00" if val.endswith(("Z", "z")) else val
+    try:
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        pass
+    # RFC 2822 / HTTP-date (Last-Modified)
+    try:
+        dt = parsedate_to_datetime(val)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_host(host: str | None) -> str:
+    h = (host or "").lower().strip()
+    return h[4:] if h.startswith("www.") else h
+
+
+def _normalize_route_key(raw_url: str, base_url: str) -> tuple[str, str] | None:
+    """Normalize a URL into (host, canonical_path) for llms.txt vs sitemap diffing.
+
+    Strips trailing slashes and common docs extensions (.md, .mdx, .html, .htm, /index.*)
+    so Markdown-linked llms.txt routes (e.g. /docs/intro.md) match HTML sitemap routes (/docs/intro).
+    """
+    resolved = urljoin(base_url, (raw_url or "").strip())
+    parsed = urlparse(resolved)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    host = _normalize_host(parsed.hostname)
+    path = (parsed.path or "/").strip().lower()
+    if len(path) > 1 and path.endswith("/"):
+        path = path.rstrip("/")
+    for suffix in ("/index.html", "/index.htm", "/index.md", "/index.mdx"):
+        if path.endswith(suffix):
+            path = path[: -len(suffix)] or "/"
+            break
+    for ext in (".mdx", ".md", ".html", ".htm"):
+        if path.endswith(ext) and len(path) > len(ext):
+            path = path[: -len(ext)]
+            break
+    if not path:
+        path = "/"
+    return host, path
+
+
+def parse_sitemap_xml(sm_body: str, sm_url: str) -> dict[str, Any]:
+    """Parse XML sitemap (<urlset> or <sitemapindex>) for routes and latest <lastmod>."""
+    lower = (sm_body or "").lower()
+    is_index = "<sitemapindex" in lower and "<urlset" not in lower
+    locs = _SITEMAP_LOC_RE.findall(sm_body or "")
+    lastmods_raw = _SITEMAP_LASTMOD_RE.findall(sm_body or "")
+    parsed_dates = [dt for lm in lastmods_raw if (dt := _parse_date_utc(lm)) is not None]
+    latest_dt = max(parsed_dates) if parsed_dates else None
+    return {
+        "checked": True,
+        "found": True,
+        "url": sm_url,
+        "is_index": is_index,
+        "url_count": len(locs),
+        "latest_lastmod": latest_dt.date().isoformat() if latest_dt else None,
+        "sample_urls": locs[:15],
+        "urls": [] if is_index else locs,
+    }
+
+
+def evaluate_llms_sitemap_sync(
+    *,
+    llms_resp: tuple[int, dict[str, str], str] | None,
+    llms_links: list[tuple[str, str]],
+    llms_found: bool,
+    sitemap_info: dict[str, Any],
+    final_url: str,
+) -> dict[str, Any]:
+    """Cross-check /llms.txt links & Last-Modified against sitemap.xml <urlset> & <lastmod>."""
+    llms_headers = llms_resp[1] if (llms_found and llms_resp) else {}
+    llms_lm_raw = llms_headers.get("last-modified")
+    llms_dt = _parse_date_utc(llms_lm_raw)
+    sm_lm_raw = sitemap_info.get("latest_lastmod")
+    sm_dt = _parse_date_utc(sm_lm_raw)
+
+    stale_days: int | None = None
+    potentially_stale: bool | None = None
+    if llms_dt and sm_dt:
+        lag_days = (sm_dt - llms_dt).days
+        stale_days = max(0, lag_days)
+        potentially_stale = lag_days > _STALE_THRESHOLD_DAYS
+
+    sitemap_urls: list[str] = sitemap_info.get("urls") or []
+    is_index = bool(sitemap_info.get("is_index"))
+    route_drift_checked = bool(llms_found and sitemap_info.get("found") and not is_index and sitemap_urls)
+
+    internal_links_checked = 0
+    matched_sitemap_urls = 0
+    orphan_llms_urls: list[str] = []
+    sitemap_coverage_pct: float | None = None
+
+    if route_drift_checked:
+        site_host = _normalize_host(urlparse(final_url).hostname)
+        sitemap_keys: set[tuple[str, str]] = set()
+        for surl in sitemap_urls:
+            key = _normalize_route_key(surl, final_url)
+            if key and key[0] == site_host:
+                sitemap_keys.add(key)
+
+        seen_llms_keys: set[tuple[str, str]] = set()
+        ignored_paths = {"/llms.txt", "/llms-full.txt"}
+        for _, href in llms_links:
+            resolved = urljoin(final_url, href)
+            parsed_href = urlparse(resolved)
+            if (parsed_href.path or "").lower() in ignored_paths:
+                continue
+            key = _normalize_route_key(resolved, final_url)
+            if not key or key[0] != site_host or key in seen_llms_keys:
+                continue
+            seen_llms_keys.add(key)
+            internal_links_checked += 1
+            if key in sitemap_keys:
+                matched_sitemap_urls += 1
+            else:
+                orphan_llms_urls.append(resolved)
+
+        if sitemap_keys:
+            sitemap_coverage_pct = round((matched_sitemap_urls / len(sitemap_keys)) * 100.0, 1)
+
+    return {
+        "route_drift_checked": route_drift_checked,
+        "skipped_reason": (
+            "sitemap_is_index"
+            if (llms_found and sitemap_info.get("found") and is_index)
+            else None
+        ),
+        "internal_links_checked": internal_links_checked,
+        "matched_sitemap_urls": matched_sitemap_urls,
+        "orphan_llms_url_count": len(orphan_llms_urls),
+        "orphan_llms_urls": orphan_llms_urls[:20],
+        "sitemap_coverage_pct": sitemap_coverage_pct,
+        "llms_last_modified": llms_dt.date().isoformat() if llms_dt else None,
+        "sitemap_latest_lastmod": sm_dt.date().isoformat() if sm_dt else None,
+        "stale_days": stale_days,
+        "potentially_stale": potentially_stale,
+    }
 
 
 def validate_public_url(url: str) -> str:
@@ -426,8 +586,18 @@ def analyze_page_data(
     train_ratio = ai_crawlers["training_bots_allowed"] / max(1, ai_crawlers["training_bots_total"])
     crawler_score = round(search_ratio * 85 + train_ratio * 15)
 
-    # 2. llms.txt
+    # 2. llms.txt + sitemap sync / staleness check
     llms_info = validate_llms_txt(llms_resp, llms_full_resp)
+    llms_links = _MD_LINK_RE.findall(llms_resp[2]) if (llms_info["llms_txt_found"] and llms_resp) else []
+    sitemap_sync = evaluate_llms_sitemap_sync(
+        llms_resp=llms_resp,
+        llms_links=llms_links,
+        llms_found=llms_info["llms_txt_found"],
+        sitemap_info=sitemap_info,
+        final_url=final_url,
+    )
+    llms_info["sitemap_sync"] = sitemap_sync
+
     llms_score = 0
     if llms_info["llms_txt_found"]:
         llms_score += 60
@@ -587,6 +757,29 @@ def analyze_page_data(
                 "fix": "Start /llms.txt with '# Project Name', a '> summary' blockquote, and '## Section' Markdown links.",
             }
         )
+    if sitemap_sync["potentially_stale"]:
+        issues.append(
+            {
+                "code": "LLMS_TXT_STALE",
+                "severity": "low",
+                "category": "llms_txt",
+                "title": (
+                    f"/llms.txt Last-Modified ({sitemap_sync['llms_last_modified']}) lags behind "
+                    f"sitemap <lastmod> ({sitemap_sync['sitemap_latest_lastmod']}) by {sitemap_sync['stale_days']} days"
+                ),
+                "fix": "Regenerate /llms.txt during your docs/site build so new or updated routes stay in sync with sitemap.xml.",
+            }
+        )
+    if sitemap_sync["route_drift_checked"] and sitemap_sync["orphan_llms_url_count"] > 0:
+        issues.append(
+            {
+                "code": "LLMS_TXT_UNLISTED_ROUTES",
+                "severity": "low",
+                "category": "llms_txt",
+                "title": f"{sitemap_sync['orphan_llms_url_count']} same-domain link(s) in /llms.txt are not present in sitemap.xml",
+                "fix": "Review llms_txt.sitemap_sync.orphan_llms_urls to remove renamed/dead routes or add missing canonical pages to sitemap.xml.",
+            }
+        )
     if valid_jsonld == 0:
         issues.append(
             {
@@ -692,7 +885,9 @@ def analyze_page_data(
             "checked": bool(sitemap_info.get("checked")),
             "found": bool(sitemap_info.get("found")),
             "url": sitemap_info.get("url"),
+            "is_index": bool(sitemap_info.get("is_index")),
             "url_count": int(sitemap_info.get("url_count") or 0),
+            "latest_lastmod": sitemap_info.get("latest_lastmod"),
         },
         "issues": issues,
         "generated_llms_txt": draft,
@@ -724,7 +919,16 @@ def audit_single_url(
         llms_resp = _fetch_optional_text(client, f"{origin}/llms.txt")
         llms_full_resp = _fetch_optional_text(client, f"{origin}/llms-full.txt")
 
-        sitemap_info: dict[str, Any] = {"checked": check_sitemap, "found": False, "url": None, "url_count": 0, "sample_urls": []}
+        sitemap_info: dict[str, Any] = {
+            "checked": check_sitemap,
+            "found": False,
+            "url": None,
+            "is_index": False,
+            "url_count": 0,
+            "latest_lastmod": None,
+            "sample_urls": [],
+            "urls": [],
+        }
         if check_sitemap:
             ai_tmp = evaluate_ai_crawlers(robots_text, path=parsed.path or "/")
             candidates = list(ai_tmp["sitemaps_in_robots"])[:2] or [f"{origin}/sitemap.xml"]
@@ -732,15 +936,9 @@ def audit_single_url(
                 sm_resp = _fetch_optional_text(client, sm_url)
                 if sm_resp:
                     _, _, sm_body = sm_resp
-                    locs = _SITEMAP_LOC_RE.findall(sm_body)
-                    if locs or "<urlset" in sm_body.lower() or "<sitemapindex" in sm_body.lower():
-                        sitemap_info = {
-                            "checked": True,
-                            "found": True,
-                            "url": sm_url,
-                            "url_count": len(locs),
-                            "sample_urls": locs[:15],
-                        }
+                    lower_sm = sm_body.lower()
+                    if _SITEMAP_LOC_RE.search(sm_body) or "<urlset" in lower_sm or "<sitemapindex" in lower_sm:
+                        sitemap_info = parse_sitemap_xml(sm_body, sm_url)
                         break
             if not sitemap_info["found"]:
                 sitemap_info["url"] = candidates[0]
